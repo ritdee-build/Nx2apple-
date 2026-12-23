@@ -25,7 +25,7 @@ on:
         description: "Title ID for mods/env injection"
         required: false
         type: string
-        default: "0100AD80208A8000"
+        default: "01005DF00DC26000"
       performance_preset:
         description: "NX2Apple env.txt preset"
         required: true
@@ -103,7 +103,6 @@ jobs:
           brew install xcodegen zstd spirv-cross unar glslang
           python -m pip install --upgrade pip
           python -m pip install lz4 "capstone>=5,<6" fonttools nsz zbic backports.zstd gdown pillow
-
       - name: Download game files, mod, custom icon, frames, and keys
         env:
           GAME_URL_UPPER: ${{ secrets.GAME_URL }}
@@ -292,6 +291,7 @@ jobs:
           python "$WORK/prep.py" "$WORK" "$GAME_DIR"
           rm -rf "$WORK/"*_parts "$WORK/extracted-"*
           df -h
+
       - name: Update shader toolchain lock and header
         continue-on-error: true
         shell: bash
@@ -400,14 +400,13 @@ jobs:
           rm -rf "$GAME_DIR"
           df -h
           [[ -s "$OUTPUT" ]] || { echo "::error::IPA missing"; exit 1; }
-
           cat << 'EOF' > "$WORK/inject.py"
           import plistlib, random, re, shutil, sys, tempfile, zipfile
           from pathlib import Path
           from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
           work, ipa_path = Path(sys.argv[1]), Path(sys.argv[2])
-          tid = (sys.argv[3] or "0100AD80208A8000").strip()
+          tid = (sys.argv[3] or "01005DF00DC26000").strip()
           preset = sys.argv[4]
           custom_game_name = (sys.argv[5] if len(sys.argv) > 5 else "").strip()
           mod_dir = work / "mod_extracted"
@@ -419,17 +418,21 @@ jobs:
                   existing_env = cand.read_text(errors="replace").strip()
                   break
 
-          env_lines = existing_env.splitlines() if existing_env else []
+          env_lines = [
+              line.strip()
+              for line in (existing_env.splitlines() if existing_env else [])
+              if line.strip() and not line.strip().startswith("DM_MODS_DIR=")
+          ]
           joined = "\n".join(env_lines)
           if "DM_ALIAS_SIZE=" not in joined:
               env_lines.append("DM_ALIAS_SIZE=0x200000000")
-          if has_mod and "DM_MODS_DIR=" not in joined:
-              env_lines.append("DM_MODS_DIR=mods")
+          if has_mod and "DM_ROMFS_OVERLAY=" not in joined:
+              env_lines.append("DM_ROMFS_OVERLAY=mods")
           if "Balanced" in preset:
               env_lines += [x for x in ("DM_OPMODE=0", "DM_RENDER_SCALE=0.85") if x.split("=")[0] not in joined]
           elif "Low RAM Saver" in preset:
               env_lines += [x for x in ("DM_OPMODE=0", "DM_RENDER_SCALE=0.65", "DM_FPS_TARGET=30") if x.split("=")[0] not in joined]
-          env_txt = "\n".join(line.strip() for line in env_lines if line.strip()) + "\n"
+          env_txt = "\n".join(env_lines) + "\n"
 
           def _strip_credit(name: str) -> str:
               cleaned = re.sub(r"\s*(PORT\s+)?BY\s+GAMEDONG\s*$", "", name.strip(), flags=re.IGNORECASE)
@@ -673,8 +676,8 @@ jobs:
               shutil.move(str(repacked), str(ipa_path))
           EOF
 
-          python "$WORK/inject.py" "$WORK" "$OUTPUT" "${MOD_TITLE_ID:-0100AD80208A8000}" "${PERF_PRESET:-}" "${GAME_NAME:-}"
-                    rm -rf "$WORK/mod_extracted" "$WORK/saved_covers" "$WORK/frames_extracted" "$WORK/icon_out"
+          python "$WORK/inject.py" "$WORK" "$OUTPUT" "${MOD_TITLE_ID:-01005DF00DC26000}" "${PERF_PRESET:-}" "${GAME_NAME:-}"
+          rm -rf "$WORK/mod_extracted" "$WORK/saved_covers" "$WORK/frames_extracted" "$WORK/icon_out"
           ls -lh "$OUTPUT"
 
       - name: Prepare IPA artifact and file name
