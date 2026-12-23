@@ -8,7 +8,7 @@ workflows:
         DEVICE_PRESET: "A16 / M2 or older (BC fallback - nxnative-nobc)"
         GAME_NAME: "Vanguard DD 2 ByGAMEDONG"
         PROFILE_ID: "auto"
-        MOD_TITLE_ID: ""
+        MOD_TITLE_ID: "0100B6F01DAF6000"
         PERF_PRESET: "Balanced (Handheld 0.85x - Recommended for 6GB-8GB RAM)"
         ALLOW_OTHER_METAL: "1"
       groups:
