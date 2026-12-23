@@ -1,5 +1,5 @@
 workflows:
-  nxnative-sos-fomt-ipa:
+  nxnative-pokeviolet-ipa:
     name: NxNative - Pokémon Violet IPA Builder
     max_build_duration: 120
     instance_type: mac_mini_m2
@@ -7,7 +7,7 @@ workflows:
       vars:
         DEVICE_PRESET: "A16 / M2 or older (BC fallback - nxnative-nobc)"
         GAME_NAME: "Pokémon Violet By GAMEDONG"
-        PROFILE_ID: "0100A3D008C5C000"
+        PROFILE_ID: "01008F6008C5E000"
         MOD_TITLE_ID: "01008F6008C5E000"
         PERF_PRESET: "Balanced (Handheld 0.85x - Recommended for 6GB-8GB RAM)"
         ALLOW_OTHER_METAL: "1"
