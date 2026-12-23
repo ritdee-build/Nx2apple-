@@ -7,7 +7,7 @@ workflows:
       vars:
         DEVICE_PRESET: "A16 / M2 or older (BC fallback - nxnative-nobc)"
         GAME_NAME: "Story of Seasons Friends of Mineral Town"
-        PROFILE_ID: ""
+        PROFILE_ID: "auto"
         MOD_TITLE_ID: "0100ED400EEC2000"
         PERF_PRESET: "Balanced (Handheld 0.85x - Recommended for 6GB-8GB RAM)"
         ALLOW_OTHER_METAL: "1"
