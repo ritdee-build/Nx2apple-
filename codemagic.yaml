@@ -1,14 +1,14 @@
 workflows:
   nxnative-pokeviolet-ipa:
-    name: NxNative - Pokémon Violet IPA Builder
+    name: NxNative - Vanguard Dear Days 2 IPA Builder
     max_build_duration: 120
     instance_type: mac_mini_m2
     environment:
       vars:
         DEVICE_PRESET: "A16 / M2 or older (BC fallback - nxnative-nobc)"
-        GAME_NAME: "Pokémon Violet By GAMEDONG"
-        PROFILE_ID: "01008F6008C5E000"
-        MOD_TITLE_ID: "01008F6008C5E000"
+        GAME_NAME: "Vanguard DD 2 ByGAMEDONG"
+        PROFILE_ID: "auto"
+        MOD_TITLE_ID: ""
         PERF_PRESET: "Balanced (Handheld 0.85x - Recommended for 6GB-8GB RAM)"
         ALLOW_OTHER_METAL: "1"
       groups:
