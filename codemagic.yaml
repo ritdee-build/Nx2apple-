@@ -7,7 +7,7 @@ workflows:
       vars:
         DEVICE_PRESET: "A16 / M2 or older (BC fallback - nxnative-nobc)"
         GAME_NAME: "Pokémon Violet By GAMEDONG"
-        PROFILE_ID: "auto"
+        PROFILE_ID: "0100A3D008C5C000"
         MOD_TITLE_ID: "01008F6008C5E000"
         PERF_PRESET: "Balanced (Handheld 0.85x - Recommended for 6GB-8GB RAM)"
         ALLOW_OTHER_METAL: "1"
