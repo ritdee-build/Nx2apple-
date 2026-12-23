@@ -11,10 +11,8 @@ workflows:
         MOD_TITLE_ID: "0100ED400EEC2000"
         PERF_PRESET: "Balanced (Handheld 0.85x - Recommended for 6GB-8GB RAM)"
         ALLOW_OTHER_METAL: "1"
-      # groups:
-      #   - nxnative_secrets
-      python: 3.13
-      dotnet: 10.0.x
+      groups:
+        - nxnative_secrets
     scripts:
       - name: Free up disk space & check tools
         script: |
@@ -24,6 +22,8 @@ workflows:
           df -h
           sw_vers
           xcodebuild -version || true
+          python3 --version || brew install python@3.13
+          which dotnet || brew install --cask dotnet-sdk
 
       - name: Checkout nxnative source & sync profiles
         script: |
@@ -236,7 +236,7 @@ workflows:
           set -euo pipefail
           CHAIN_SCRIPT="$(find . -name dmsh_chain.py -type f -print -quit || true)"
           if [[ -n "$CHAIN_SCRIPT" ]]; then
-            python3 "$CHAIN_SCRIPT" --update-lock 2>/dev/null \vert{}\vert{} python3 "$CHAIN_SCRIPT" --help >/dev/null || true
+            python3 "$CHAIN_SCRIPT" --update-lock 2>/dev/null || python3 "$CHAIN_SCRIPT" --help >/dev/null || true
             python3 "$CHAIN_SCRIPT" --header 2>/dev/null || true
           fi
 
@@ -322,7 +322,7 @@ workflows:
           python3 "$WORK/patch.py"
           CMD=(python3 scripts/build_ipa_from_nsp.py "$GAME_DIR" -o "$OUTPUT" --allow-other-metal)
           [[ -s "$WORK/prod.keys" ]] && CMD+=(-k "$WORK/prod.keys")
-          [[ -n "${PROFILE_ID:-}" ]] && CMD+=(--profile "$PROFILE_ID")
+          [[ -n "${PROFILE_ID:-}" && "${PROFILE_ID}" != "auto" && "${PROFILE_ID}" != "none" ]] && CMD+=(--profile "$PROFILE_ID")
           "${CMD[@]}"
 
           mkdir -p "$WORK/saved_covers"
@@ -330,14 +330,13 @@ workflows:
           rm -rf "$GAME_DIR"
           df -h
           [[ -s "$OUTPUT" ]] || { echo "IPA missing"; exit 1; }
-
           cat << 'EOF' > "$WORK/inject.py"
           import plistlib, random, re, shutil, sys, tempfile, zipfile
           from pathlib import Path
           from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
           work, ipa_path = Path(sys.argv[1]), Path(sys.argv[2])
-          tid = (sys.argv[3] or "01005DF00DC26000").strip()
+          tid = (sys.argv[3] or "0100ED400EEC2000").strip()
           preset = sys.argv[4]
           custom_game_name = (sys.argv[5] if len(sys.argv) > 5 else "").strip()
           mod_dir = work / "mod_extracted"
@@ -546,7 +545,7 @@ workflows:
                   if not master_icon:
                       cover = next(
                           (
-                                                            c for r in (work / "saved_covers", app_dir) if r.exists()
+                              c for r in (work / "saved_covers", app_dir) if r.exists()
                               for c in r.rglob("*icon*.*")
                               if c.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")
                               and "appicon" not in c.name.lower()
@@ -605,7 +604,7 @@ workflows:
               shutil.move(str(repacked), str(ipa_path))
           EOF
 
-          python3 "$WORK/inject.py" "$WORK" "$OUTPUT" "${MOD_TITLE_ID:-01005DF00DC26000}" "${PERF_PRESET:-}" "${GAME_NAME:-}"
+          python3 "$WORK/inject.py" "$WORK" "$OUTPUT" "${MOD_TITLE_ID:-0100ED400EEC2000}" "${PERF_PRESET:-}" "${GAME_NAME:-}"
 
           CLEAN_NAME="$(printf '%s' "${GAME_NAME:-}" | sed -E 's/[\/\\:*?"<>|]+/-/g; s/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+(PORT[[:space:]]+)?BY[[:space:]]+GAMEDONG$//I')"
           if [[ -n "$CLEAN_NAME" ]]; then
@@ -620,4 +619,3 @@ workflows:
     artifacts:
       - "*.ipa"
       - "/tmp/cm_runner/**/*.log"
-
