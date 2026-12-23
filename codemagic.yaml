@@ -1,7 +1,7 @@
 workflows:
   nxnative-sos-fomt-ipa:
     name: NxNative - SoS FoMT IPA Builder
-    max_build_duration: 240
+    max_build_duration: 120
     instance_type: mac_mini_m2
     environment:
       vars:
