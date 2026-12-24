@@ -6,13 +6,13 @@ workflows:
     environment:
       vars:
         DEVICE_PRESET: "A16 / M2 or older (BC fallback - nxnative-nobc)"
-        GAME_NAME: "SOSFOMT"
+        GAME_NAME: "SOSFOMT ByGAMEDONG"
         PROFILE_ID: "auto"
         MOD_TITLE_ID: "0100ED400EEC2000"
         PERF_PRESET: "Balanced (Handheld 0.85x - Recommended for 6GB-8GB RAM)"
         ALLOW_OTHER_METAL: "1"
-        BADGE_MAX_WIDTH: "560"
-        BADGE_MAX_HEIGHT: "132"
+        BADGE_MAX_WIDTH: "600"
+        BADGE_MAX_HEIGHT: "220"
       groups:
         - nxnative_secrets
     scripts:
@@ -178,8 +178,8 @@ workflows:
           set -euo pipefail
           RUNNER_TEMP="${TMPDIR:-/tmp}/cm_runner"
           WORK="$RUNNER_TEMP/nxnative"
-          MAX_W="${BADGE_MAX_WIDTH:-560}"
-          MAX_H="${BADGE_MAX_HEIGHT:-132}"
+          MAX_W="${BADGE_MAX_WIDTH:-600}"
+          MAX_H="${BADGE_MAX_HEIGHT:-220}"
 
           python3 - "$WORK" "$MAX_W" "$MAX_H" << 'PY'
           import sys
@@ -266,7 +266,8 @@ workflows:
                               Image(uiImage: badge)
                                   .resizable()
                                   .scaledToFit()
-                                  .frame(maxWidth: size > 72 ? 270 : 220, maxHeight: size > 72 ? 68 : 52)
+                                  .frame(maxWidth: size > 72 ? 260 : 230, maxHeight: size > 72 ? 110 : 85)
+                                  .padding(.vertical, 4)
                                   .accessibilityLabel("Port By GAMEDONG")
                           }
           '''
@@ -284,7 +285,7 @@ workflows:
 
           text = re.sub(
               r"\.frame\(maxWidth:\s*size\s*>\s*72\s*\?\s*\d+\s*:\s*\d+,\s*maxHeight:\s*size\s*>\s*72\s*\?\s*\d+\s*:\s*\d+\)",
-              ".frame(maxWidth: size > 72 ? 270 : 220, maxHeight: size > 72 ? 68 : 52)",
+              ".frame(maxWidth: size > 72 ? 260 : 230, maxHeight: size > 72 ? 110 : 85)",
               text,
           )
           text = re.sub(
