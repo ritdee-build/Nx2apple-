@@ -173,7 +173,6 @@ workflows:
             fi
             rm -rf "$WORK/frames_parts"
           fi
-
       - name: Prepare & resize credit_badge.png + patch Launcher.swift & build scripts
         script: |
           set -euo pipefail
@@ -323,6 +322,7 @@ workflows:
           print("Patched stage_resources.sh")
           PY
           fi
+
       - name: Extract archives or prepare game packages
         script: |
           set -euo pipefail
@@ -406,7 +406,6 @@ workflows:
             python3 "$CHAIN_SCRIPT" --update-lock 2>/dev/null || python3 "$CHAIN_SCRIPT" --help >/dev/null || true
             python3 "$CHAIN_SCRIPT" --header 2>/dev/null || true
           fi
-
       - name: Build unsigned IPA & inject mods/env
         script: |
           set -euo pipefail
@@ -709,7 +708,7 @@ workflows:
                       except Exception:
                           pass
 
-                                    master_icon = max(composed_pool, key=lambda t: t[0])[1] if composed_pool else None
+                  master_icon = max(composed_pool, key=lambda t: t[0])[1] if composed_pool else None
                   if not master_icon:
                       cover = next(
                           (
