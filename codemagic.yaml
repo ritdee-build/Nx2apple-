@@ -11,6 +11,8 @@ workflows:
         MOD_TITLE_ID: "0100B6F01DAF6000"
         PERF_PRESET: "Balanced (Handheld 0.85x - Recommended for 6GB-8GB RAM)"
         ALLOW_OTHER_METAL: "1"
+        BADGE_MAX_WIDTH: "400"
+        BADGE_MAX_HEIGHT: "72"
       groups:
         - nxnative_secrets
     scripts:
@@ -57,7 +59,7 @@ workflows:
           python3 -m pip install --upgrade pip
           python3 -m pip install lz4 "capstone>=5,<6" fonttools nsz zbic backports.zstd gdown pillow
 
-      - name: Download game files, mod, icon, frames, and keys
+      - name: Download game files, mod, icon, frames, badge, and keys
         script: |
           set -euo pipefail
           RUNNER_TEMP="${TMPDIR:-/tmp}/cm_runner"
@@ -137,6 +139,21 @@ workflows:
             rm -rf "$WORK/custom_icon_parts"
           fi
 
+          if [[ -n "${CREDIT_BADGE_URL:-}" ]]; then
+            set +e
+            python3 "$WORK/dl.py" "$CREDIT_BADGE_URL" "$WORK/badge_dl"
+            BADGE_RC=$?
+            set -e
+            if [[ $BADGE_RC -eq 0 ]]; then
+              BADGE_FILE="$(find "$WORK/badge_dl_parts" -type f | head -n 1 || true)"
+              if [[ -n "${BADGE_FILE:-}" ]]; then
+                mkdir -p "$WORK/badge_out"
+                cp -f "$BADGE_FILE" "$WORK/badge_out/raw_badge"
+              fi
+            fi
+            rm -rf "$WORK/badge_dl_parts"
+          fi
+
           if [[ -n "${FRAMES_URL:-}" ]]; then
             set +e
             python3 "$WORK/dl.py" "$FRAMES_URL" "$WORK/frames"
@@ -146,7 +163,7 @@ workflows:
               FRAME_ARCHIVE="$(find "$WORK/frames_parts" -type f | head -n 1 || true)"
               if [[ -n "${FRAME_ARCHIVE:-}" ]]; then
                 mkdir -p "$WORK/frames_extracted"
-                if [[ "$FRAME_ARCHIVE" =~ \.(png\vert{}webp\vert{}PNG\vert{}WEBP)$ ]]; then
+                if [[ "$FRAME_ARCHIVE" =~ \.(png|webp|PNG|WEBP)$ ]]; then
                   cp -f "$FRAME_ARCHIVE" "$WORK/frames_extracted/frame_001.${FRAME_ARCHIVE##*.}"
                 else
                   unar -o "$WORK/frames_extracted" "$FRAME_ARCHIVE" || true
@@ -155,6 +172,140 @@ workflows:
               fi
             fi
             rm -rf "$WORK/frames_parts"
+          fi
+
+      - name: Prepare & resize credit_badge.png + patch Launcher.swift & build scripts
+        script: |
+          set -euo pipefail
+          RUNNER_TEMP="${TMPDIR:-/tmp}/cm_runner"
+          WORK="$RUNNER_TEMP/nxnative"
+          MAX_W="${BADGE_MAX_WIDTH:-400}"
+          MAX_H="${BADGE_MAX_HEIGHT:-72}"
+
+          python3 - "$WORK" "$MAX_W" "$MAX_H" << 'PY'
+          import sys
+          from pathlib import Path
+          from PIL import Image
+
+          work = Path(sys.argv[1])
+          max_w = max(64, int(sys.argv[2]))
+          max_h = max(20, int(sys.argv[3]))
+
+          candidates = [
+              work / "badge_out/raw_badge",
+              Path("assets/credit_badge.png"),
+              Path("dm/ios/Sources/credit_badge.png"),
+          ]
+          src = next((p for p in candidates if p.exists() and p.stat().st_size > 0), None)
+          if not src:
+              print("No credit_badge source found; skipping badge prep.")
+              sys.exit(0)
+
+          with Image.open(src) as im:
+              im.load()
+              img = im.convert("RGBA")
+
+          bbox = img.getbbox()
+          if bbox:
+              img = img.crop(bbox)
+
+          img.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
+
+          out_paths = [
+              work / "badge_out/credit_badge.png",
+              Path("dm/ios/Sources/credit_badge.png"),
+          ]
+          for out in out_paths:
+              out.parent.mkdir(parents=True, exist_ok=True)
+              img.save(out, format="PNG", optimize=True, compress_level=8)
+              print(f"Prepared badge: {out} ({img.size[0]}x{img.size[1]}, {out.stat().st_size} bytes)")
+          PY
+
+          BADGE_READY="$WORK/badge_out/credit_badge.png"
+          if [[ -f "$BADGE_READY" ]]; then
+            echo "BADGE_READY=$BADGE_READY" >> "$CM_ENV"
+          fi
+
+          LAUNCHER="dm/ios/Sources/Launcher.swift"
+          if [[ -f "$LAUNCHER" ]]; then
+            python3 - "$LAUNCHER" << 'PY'
+          import sys
+          from pathlib import Path
+
+          p = Path(sys.argv[1])
+          text = p.read_text(encoding="utf-8", errors="replace")
+
+          if "creditBadgeImage()" not in text:
+              helper = '''    private func creditBadgeImage() -> UIImage? {
+                  guard let url = Bundle.main.url(forResource: "credit_badge", withExtension: "png"),
+                        let data = try? Data(contentsOf: url) else { return nil }
+                  return UIImage(data: data)
+              }
+
+          '''
+              anchor = "    private func header(icon size: CGFloat) -> some View {"
+              if anchor in text:
+                  text = text.replace(anchor, helper + anchor, 1)
+
+          old_line = 'Text(([Self.publisher] + ["Ver. \\((info("CFBundleShortVersionString") as? String) ?? "1.0")"]).compactMap { $0 }.joined(separator: " · "))'
+          new_block = '''Text((["Ver. \\((info("CFBundleShortVersionString") as? String) ?? "1.0")"]).joined(separator: " · "))
+                      .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                  if let badge = creditBadgeImage() {
+                      Image(uiImage: badge)
+                          .resizable()
+                          .scaledToFit()
+                          .frame(maxWidth: size > 72 ? 200 : 160, maxHeight: size > 72 ? 36 : 28)
+                          .accessibilityLabel("Port By GAMEDONG")
+                  }
+                  // Original playButton follows'''
+
+          if old_line in text and "creditBadgeImage()" in text:
+              text = text.replace(
+                  old_line + '\n                .font(.callout).foregroundStyle(.secondary).lineLimit(1)\n            playButton',
+                  new_block.replace("// Original playButton follows", "        playButton"),
+                  1,
+              )
+
+          p.write_text(text, encoding="utf-8")
+          print("Patched Launcher.swift")
+          PY
+          fi
+
+          BUILD_IPA="dm/ios/tools/build_ipa.sh"
+          if [[ -f "$BUILD_IPA" ]] && ! grep -q "credit_badge.png" "$BUILD_IPA"; then
+            python3 - "$BUILD_IPA" << 'PY'
+          import sys
+          from pathlib import Path
+
+          p = Path(sys.argv[1])
+          text = p.read_text(encoding="utf-8", errors="replace")
+          target = '[ -n "$APP" ] && [ -d "$APP" ] || die "no built app"; t "app: $APP"'
+          inject = target + '''
+          BADGE_SRC="${DM_CREDIT_BADGE:-$IOS_SOURCE/Sources/credit_badge.png}"
+          if [ -f "$BADGE_SRC" ]; then
+            cp "$BADGE_SRC" "$APP/credit_badge.png" || die "copy credit_badge.png"
+          fi'''
+          if target in text:
+              p.write_text(text.replace(target, inject, 1), encoding="utf-8")
+              print("Patched build_ipa.sh")
+          PY
+          fi
+
+          STAGE_RES="dm/ios/tools/stage_resources.sh"
+          if [[ -f "$STAGE_RES" ]] && ! grep -q "credit_badge.png" "$STAGE_RES"; then
+            python3 - "$STAGE_RES" << 'PY'
+          import sys
+          from pathlib import Path
+
+          p = Path(sys.argv[1])
+          text = p.read_text(encoding="utf-8", errors="replace")
+          snippet = '''
+          BADGE_SRC="${DM_CREDIT_BADGE:-$resource_dm/ios/Sources/credit_badge.png}"
+          [ -f "$BADGE_SRC" ] && cp "$BADGE_SRC" "$APP/credit_badge.png" || true
+          '''
+          p.write_text(text + snippet, encoding="utf-8")
+          print("Patched stage_resources.sh")
+          PY
           fi
       - name: Extract archives or prepare game packages
         script: |
@@ -309,20 +460,13 @@ workflows:
                       out.append(line)
               if changed:
                   path.write_text("".join(out))
-
-          for path in ios_root.rglob("*"):
-              if path.suffix.lower() not in (".swift", ".m"):
-                  continue
-              text = path.read_text(errors="replace")
-              updated = re.sub(r"\s*(PORT\s+)?BY\s+GAMEDONG", "", text, flags=re.IGNORECASE)
-              if updated != text:
-                  path.write_text(updated)
           EOF
 
           python3 "$WORK/patch.py"
           CMD=(python3 scripts/build_ipa_from_nsp.py "$GAME_DIR" -o "$OUTPUT" --allow-other-metal)
           [[ -s "$WORK/prod.keys" ]] && CMD+=(-k "$WORK/prod.keys")
           [[ -n "${PROFILE_ID:-}" && "${PROFILE_ID}" != "auto" && "${PROFILE_ID}" != "none" ]] && CMD+=(--profile "$PROFILE_ID")
+          export DM_CREDIT_BADGE="${BADGE_READY:-$PWD/dm/ios/Sources/credit_badge.png}"
           "${CMD[@]}"
 
           mkdir -p "$WORK/saved_covers"
@@ -399,7 +543,6 @@ workflows:
               ImageDraw.Draw(mask).ellipse([cx - r, cy - r, cx + r, cy + r], fill=0)
               grad.putalpha(mask.filter(ImageFilter.GaussianBlur(radius=max(2, int(min(w, h) * 0.015)))))
               return grad
-
           def _build_gd_overlay(w: int, h: int, style_idx: int) -> Image.Image:
               cyan, pink, void_dark, white = (0, 229, 255, 255), (255, 46, 147, 255), (7, 8, 12, 235), (255, 255, 255, 255)
               glow_layer, line_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0)), Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -474,6 +617,12 @@ workflows:
               if app_dirs:
                   app_dir = app_dirs[0]
                   (app_dir / "env.txt").write_text(env_txt, encoding="utf-8")
+
+                  badge_candidates = [work / "badge_out/credit_badge.png", Path("dm/ios/Sources/credit_badge.png")]
+                  badge_src = next((p for p in badge_candidates if p.exists() and p.stat().st_size > 0), None)
+                  if badge_src:
+                      shutil.copy2(badge_src, app_dir / "credit_badge.png")
+
                   if has_mod:
                       for item in mod_dir.rglob("*"):
                           if item.is_file() and item.name != "env.txt":
@@ -525,6 +674,7 @@ workflows:
                   existing_icons = [
                       x for x in app_dir.rglob("*.png")
                       if ("appicon" in x.name.lower() or x.name.lower() == "icon.png")
+                      and x.name.lower() != "credit_badge.png"
                       and not x.name.endswith(".tmp.png")
                   ]
                   for p in sorted(existing_icons, key=lambda x: x.stat().st_size, reverse=True):
@@ -619,3 +769,4 @@ workflows:
     artifacts:
       - "*.ipa"
       - "/tmp/cm_runner/**/*.log"
+
