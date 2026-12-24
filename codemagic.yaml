@@ -11,8 +11,8 @@ workflows:
         MOD_TITLE_ID: "0100ED400EEC2000"
         PERF_PRESET: "Balanced (Handheld 0.85x - Recommended for 6GB-8GB RAM)"
         ALLOW_OTHER_METAL: "1"
-        BADGE_MAX_WIDTH: "480"
-        BADGE_MAX_HEIGHT: "84"
+        BADGE_MAX_WIDTH: "560"
+        BADGE_MAX_HEIGHT: "132"
       groups:
         - nxnative_secrets
     scripts:
@@ -178,8 +178,8 @@ workflows:
           set -euo pipefail
           RUNNER_TEMP="${TMPDIR:-/tmp}/cm_runner"
           WORK="$RUNNER_TEMP/nxnative"
-          MAX_W="${BADGE_MAX_WIDTH:-480}"
-          MAX_H="${BADGE_MAX_HEIGHT:-84}"
+          MAX_W="${BADGE_MAX_WIDTH:-560}"
+          MAX_H="${BADGE_MAX_HEIGHT:-132}"
 
           python3 - "$WORK" "$MAX_W" "$MAX_H" << 'PY'
           import sys
@@ -266,7 +266,7 @@ workflows:
                               Image(uiImage: badge)
                                   .resizable()
                                   .scaledToFit()
-                                  .frame(maxWidth: size > 72 ? 220 : 170, maxHeight: size > 72 ? 40 : 30)
+                                  .frame(maxWidth: size > 72 ? 270 : 220, maxHeight: size > 72 ? 68 : 52)
                                   .accessibilityLabel("Port By GAMEDONG")
                           }
           '''
@@ -281,6 +281,25 @@ workflows:
                   print("Patched Launcher.swift (badge inserted)")
               else:
                   print("WARN: Could not match publisher+playButton block in Launcher.swift")
+
+          text = re.sub(
+              r"\.frame\(maxWidth:\s*size\s*>\s*72\s*\?\s*\d+\s*:\s*\d+,\s*maxHeight:\s*size\s*>\s*72\s*\?\s*\d+\s*:\s*\d+\)",
+              ".frame(maxWidth: size > 72 ? 270 : 220, maxHeight: size > 72 ? 68 : 52)",
+              text,
+          )
+          text = re.sub(
+              r'(Text\([^\n]*?(?:title|gameName|displayName)[^\n]*?\))([^\n]*?)\.lineLimit\(1\)',
+              r"\1\2.lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.82)",
+              text,
+          )
+          if ".lineLimit(2)" not in text:
+              text = re.sub(
+                  r'(\.font\(\.system\(size:\s*(?:2[0-9]|3[0-9])[^\n]*?\))\.lineLimit\(1\)',
+                  r"\1.lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.82)",
+                  text,
+                  count=1,
+              )
+          text = text.replace(".fixedSize(horizontal: true, vertical: false)", "")
 
           p.write_text(text, encoding="utf-8")
           PY
