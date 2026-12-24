@@ -11,8 +11,8 @@ workflows:
         MOD_TITLE_ID: "0100B6F01DAF6000"
         PERF_PRESET: "Balanced (Handheld 0.85x - Recommended for 6GB-8GB RAM)"
         ALLOW_OTHER_METAL: "1"
-        BADGE_MAX_WIDTH: "400"
-        BADGE_MAX_HEIGHT: "72"
+        BADGE_MAX_WIDTH: "480"
+        BADGE_MAX_HEIGHT: "84"
       groups:
         - nxnative_secrets
     scripts:
@@ -94,7 +94,7 @@ workflows:
               part_dir = Path(f"{out_prefix}_parts")
               part_dir.mkdir(parents=True, exist_ok=True)
               if fid:
-                  subprocess.run(["gdown", fid, "-O", str(part_dir) + "/"], check=True)
+                  subprocess.run(["gdown", fid, "--fuzzy", "-O", str(part_dir) + "/"], check=True)
               else:
                   fname = Path(parsed.path).name or f"part_{idx:03d}.bin"
                   subprocess.run(["curl", "-fL", "--retry", "3", "--retry-delay", "2", "-A", "Mozilla/5.0", url, "-o", str(part_dir / fname)], check=True)
@@ -179,17 +179,17 @@ workflows:
           set -euo pipefail
           RUNNER_TEMP="${TMPDIR:-/tmp}/cm_runner"
           WORK="$RUNNER_TEMP/nxnative"
-          MAX_W="${BADGE_MAX_WIDTH:-400}"
-          MAX_H="${BADGE_MAX_HEIGHT:-72}"
+          MAX_W="${BADGE_MAX_WIDTH:-480}"
+          MAX_H="${BADGE_MAX_HEIGHT:-84}"
 
           python3 - "$WORK" "$MAX_W" "$MAX_H" << 'PY'
           import sys
           from pathlib import Path
-          from PIL import Image
+          from PIL import Image, ImageOps
 
           work = Path(sys.argv[1])
-          max_w = max(64, int(sys.argv[2]))
-          max_h = max(20, int(sys.argv[3]))
+          max_w = max(120, int(sys.argv[2]))
+          max_h = max(24, int(sys.argv[3]))
 
           candidates = [
               work / "badge_out/raw_badge",
@@ -198,18 +198,24 @@ workflows:
           ]
           src = next((p for p in candidates if p.exists() and p.stat().st_size > 0), None)
           if not src:
-              print("No credit_badge source found; skipping badge prep.")
+              print("WARN: No credit_badge source found; skipping badge prep.")
               sys.exit(0)
 
-          with Image.open(src) as im:
-              im.load()
-              img = im.convert("RGBA")
+          try:
+              with Image.open(src) as chk:
+                  chk.verify()
+              with Image.open(src) as im:
+                  im.load()
+                  img = ImageOps.exif_transpose(im).convert("RGBA")
+          except Exception as e:
+              print(f"WARN: Invalid badge image ({src}): {e}")
+              sys.exit(0)
 
-          bbox = img.getbbox()
-          if bbox:
-              img = img.crop(bbox)
-
-          img.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
+          scale = min(max_w / max(1, img.width), max_h / max(1, img.height))
+          new_w = max(1, int(round(img.width * scale)))
+          new_h = max(1, int(round(img.height * scale)))
+          if (new_w, new_h) != img.size:
+              img = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
 
           out_paths = [
               work / "badge_out/credit_badge.png",
@@ -229,7 +235,7 @@ workflows:
           LAUNCHER="dm/ios/Sources/Launcher.swift"
           if [[ -f "$LAUNCHER" ]]; then
             python3 - "$LAUNCHER" << 'PY'
-          import sys
+          import re, sys
           from pathlib import Path
 
           p = Path(sys.argv[1])
@@ -237,37 +243,47 @@ workflows:
 
           if "creditBadgeImage()" not in text:
               helper = '''    private func creditBadgeImage() -> UIImage? {
-                  guard let url = Bundle.main.url(forResource: "credit_badge", withExtension: "png"),
-                        let data = try? Data(contentsOf: url) else { return nil }
-                  return UIImage(data: data)
+                  if let url = Bundle.main.url(forResource: "credit_badge", withExtension: "png"),
+                     let data = try? Data(contentsOf: url),
+                     let img = UIImage(data: data) {
+                      return img
+                  }
+                  let direct = Bundle.main.bundleURL.appendingPathComponent("credit_badge.png")
+                  if let data = try? Data(contentsOf: direct),
+                     let img = UIImage(data: data) {
+                      return img
+                  }
+                  return UIImage(named: "credit_badge")
               }
 
           '''
               anchor = "    private func header(icon size: CGFloat) -> some View {"
               if anchor in text:
                   text = text.replace(anchor, helper + anchor, 1)
+              else:
+                  print("WARN: header anchor not found in Launcher.swift")
 
-          old_line = 'Text(([Self.publisher] + ["Ver. \\((info("CFBundleShortVersionString") as? String) ?? "1.0")"]).compactMap { $0 }.joined(separator: " · "))'
-          new_block = '''Text((["Ver. \\((info("CFBundleShortVersionString") as? String) ?? "1.0")"]).joined(separator: " · "))
-                      .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                  if let badge = creditBadgeImage() {
-                      Image(uiImage: badge)
-                          .resizable()
-                          .scaledToFit()
-                          .frame(maxWidth: size > 72 ? 200 : 160, maxHeight: size > 72 ? 36 : 28)
-                          .accessibilityLabel("Port By GAMEDONG")
-                  }
-                  // Original playButton follows'''
-
-          if old_line in text and "creditBadgeImage()" in text:
-              text = text.replace(
-                  old_line + '\n                .font(.callout).foregroundStyle(.secondary).lineLimit(1)\n            playButton',
-                  new_block.replace("// Original playButton follows", "        playButton"),
-                  1,
+          badge_view = '''                if let badge = creditBadgeImage() {
+                              Image(uiImage: badge)
+                                  .resizable()
+                                  .scaledToFit()
+                                  .frame(maxWidth: size > 72 ? 220 : 170, maxHeight: size > 72 ? 40 : 30)
+                                  .accessibilityLabel("Port By GAMEDONG")
+                          }
+          '''
+          if "creditBadgeImage()" in text and "Image(uiImage: badge)" not in text:
+              pat = re.compile(
+                  r'(Text\(\(\[Self\.publisher\].*?\.lineLimit\(1\))(\s*playButton)',
+                  re.DOTALL,
               )
+              new_text, count = pat.subn(r'\1\n' + badge_view + r'\2', text, count=1)
+              if count > 0:
+                  text = new_text
+                  print("Patched Launcher.swift (badge inserted)")
+              else:
+                  print("WARN: Could not match publisher+playButton block in Launcher.swift")
 
           p.write_text(text, encoding="utf-8")
-          print("Patched Launcher.swift")
           PY
           fi
 
@@ -543,6 +559,7 @@ workflows:
               ImageDraw.Draw(mask).ellipse([cx - r, cy - r, cx + r, cy + r], fill=0)
               grad.putalpha(mask.filter(ImageFilter.GaussianBlur(radius=max(2, int(min(w, h) * 0.015)))))
               return grad
+
           def _build_gd_overlay(w: int, h: int, style_idx: int) -> Image.Image:
               cyan, pink, void_dark, white = (0, 229, 255, 255), (255, 46, 147, 255), (7, 8, 12, 235), (255, 255, 255, 255)
               glow_layer, line_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0)), Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -622,6 +639,7 @@ workflows:
                   badge_src = next((p for p in badge_candidates if p.exists() and p.stat().st_size > 0), None)
                   if badge_src:
                       shutil.copy2(badge_src, app_dir / "credit_badge.png")
+                      print(f"Injected badge into IPA: {app_dir / 'credit_badge.png'}")
 
                   if has_mod:
                       for item in mod_dir.rglob("*"):
@@ -691,7 +709,7 @@ workflows:
                       except Exception:
                           pass
 
-                  master_icon = max(composed_pool, key=lambda t: t[0])[1] if composed_pool else None
+                                    master_icon = max(composed_pool, key=lambda t: t[0])[1] if composed_pool else None
                   if not master_icon:
                       cover = next(
                           (
@@ -769,4 +787,3 @@ workflows:
     artifacts:
       - "*.ipa"
       - "/tmp/cm_runner/**/*.log"
-
